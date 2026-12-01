@@ -21,8 +21,8 @@ jobs:
       artifactory_oidc_provider_name: github-jfrog-public
       artifactory_registry_url: ${{ vars.TRUEFOUNDRY_ARTIFACTORY_REGISTRY_URL }}
       artifactory_repository_url: ${{ vars.TRUEFOUNDRY_ARTIFACTORY_PUBLIC_REPOSITORY }}
-      enable_quay: true
-      quay_org: tfy-images
+      # TODO: set enable_quay: true and quay_org once quay-push GitHub Environment + Quay robot federation are configured for this public repo.
+      enable_quay: false
       image_artifact_name: cruisekube
       image_tag: ${{ github.sha }}
       image_context: .
@@ -51,8 +51,8 @@ jobs:
       artifactory_oidc_provider_name: github-jfrog-public
       artifactory_registry_url: ${{ vars.TRUEFOUNDRY_ARTIFACTORY_REGISTRY_URL }}
       artifactory_repository_url: ${{ vars.TRUEFOUNDRY_ARTIFACTORY_PUBLIC_REPOSITORY }}
-      enable_quay: true
-      quay_org: tfy-images
+      # TODO: set enable_quay: true and quay_org once quay-push GitHub Environment + Quay robot federation are configured for this public repo.
+      enable_quay: false
       image_artifact_name: cruisekube-frontend
       image_tag: ${{ github.sha }}
       image_context: cruiseKube-frontend
