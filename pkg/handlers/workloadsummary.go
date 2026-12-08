@@ -265,6 +265,7 @@ func buildWorkloadDetail(w *types.WorkloadInCluster, stat *types.WorkloadStat) t
 		Config: types.WorkloadConfig{
 			CriticalityLevel:   criticalityLevel,
 			CruiseEnabled:      cruiseEnabled,
+			DisruptionOnly:     !cruiseEnabled && effective.DisruptionWindowsEnabled(),
 			DisruptionSchedule: disruptionSchedule,
 			InDisruptionWindow: inDisruptionWindow,
 			HPAEnabled:         hpaEnabled,

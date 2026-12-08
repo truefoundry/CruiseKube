@@ -9,6 +9,10 @@ All the unreleased changes are listed under `Unreleased` section. Add your chang
 
 ## Unreleased
 
+* feat: add a per-workload **Disruption-only** mode (`disruption_only` override) that honors disruption windows without applying CPU/memory recommendations. Disruption windows are now honored only in Cruise or Disruption-only mode (previously the controller also applied them in Recommend mode, contrary to the UI).
+* fix: the admission webhook now strips do-not-disrupt annotations during an active window for every workload that honors windows, including ones that skip right-sizing (HPA, GPU, new or incomplete stats).
+* fix: batch workload override updates merge with existing overrides instead of replacing them, so bulk-toggling Cruise no longer wipes disruption windows and eviction priority.
+
 ## v0.3.4 (08-07-2026)
 
 * feat: add a preflight checks to verify if the installation is done correctly by @ramantehlan in https://github.com/truefoundry/CruiseKube/pull/273

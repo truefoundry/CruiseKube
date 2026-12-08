@@ -131,3 +131,62 @@ func testStorage(t *testing.T, storage ports.Database) {
 		t.Error("SavePodRecommendations with nil rows should return error")
 	}
 }
+
+func TestBatchUpdateOverridesMergesExistingFields(t *testing.T) {
+	dbPath := t.TempDir() + "/batch_overrides.db"
+	db, err := NewDatabase(DatabaseConfig{Type: "sqlite", Database: dbPath})
+	if err != nil {
+		t.Fatalf("Failed to create SQLite storage: %v", err)
+	}
+	defer db.Close()
+
+	clusterID := "test-cluster"
+	workloadID := "Deployment:default:api"
+	if err := db.UpsertStat(clusterID, workloadID, types.WorkloadStat{
+		WorkloadIdentifier: workloadID,
+		Kind:               "Deployment",
+		Namespace:          "default",
+		Name:               "api",
+		CreationTime:       time.Now(),
+		UpdatedAt:          time.Now(),
+	}, time.Now()); err != nil {
+		t.Fatalf("Failed to upsert stat: %v", err)
+	}
+
+	ranking := types.EvictionRankingHigh
+	disruptionOnly := true
+	windows := []types.DisruptionWindow{{StartCron: "0 1 * * *", EndCron: "0 3 * * *"}}
+	if err := db.UpdateStatOverridesForWorkload(clusterID, workloadID, &types.Overrides{
+		EvictionRanking:   &ranking,
+		DisruptionOnly:    &disruptionOnly,
+		DisruptionWindows: windows,
+	}); err != nil {
+		t.Fatalf("Failed to set overrides: %v", err)
+	}
+
+	enabled := true
+	updated, err := db.BatchUpdateStatOverridesForWorkloads(clusterID, []string{workloadID, "Deployment:default:missing"}, &types.Overrides{Enabled: &enabled})
+	if err != nil {
+		t.Fatalf("Batch update failed: %v", err)
+	}
+	if len(updated) != 1 || updated[0] != workloadID {
+		t.Fatalf("Expected only %s to be updated, got %v", workloadID, updated)
+	}
+
+	got, err := db.GetStatOverridesForWorkload(clusterID, workloadID)
+	if err != nil {
+		t.Fatalf("Failed to read overrides: %v", err)
+	}
+	if got.Enabled == nil || !*got.Enabled {
+		t.Errorf("Expected Enabled=true after batch update")
+	}
+	if got.DisruptionOnly == nil || !*got.DisruptionOnly {
+		t.Errorf("Expected DisruptionOnly to be preserved")
+	}
+	if got.EvictionRanking == nil || *got.EvictionRanking != types.EvictionRankingHigh {
+		t.Errorf("Expected EvictionRanking to be preserved")
+	}
+	if len(got.DisruptionWindows) != 1 || got.DisruptionWindows[0] != windows[0] {
+		t.Errorf("Expected DisruptionWindows to be preserved, got %v", got.DisruptionWindows)
+	}
+}

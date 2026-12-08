@@ -60,11 +60,12 @@ Open **Policies & Configuration** in the sidebar to manage **CruiseKube mode & p
 
 ## Per-workload mode and priority
 
-Each workload uses a **Recommend** / **Cruise** toggle and a **priority** dropdown:
+Each workload has a **mode** (**Recommend**, **Cruise** or **Disruption-only**) and a **priority** dropdown:
 
 1. **Recommend** — CruiseKube **computes** recommendations and shows them in the UI; it does **not** apply in-place resource changes for that workload.
 2. **Cruise** — CruiseKube **applies** optimizations for that workload according to controller schedules and safety rules.
-3. **Priority** — Controls eviction ordering when a node cannot fit the optimized set (low → evicted first; **No-eviction** never evicted for optimization). Single-replica and StatefulSet workloads often default to safer tiers—see [Policies & modes](operate-policies.md).
+3. **Disruption-only** — CruiseKube leaves CPU/memory untouched but honors the workload's **disruption windows**, lifting do-not-disrupt annotations and relaxing PDBs during the window so nodes can consolidate.
+4. **Priority** — Controls eviction ordering when a node cannot fit the optimized set (low → evicted first; **No-eviction** never evicted for optimization). Single-replica and StatefulSet workloads often default to safer tiers—see [Policies & modes](operate-policies.md).
 
 **Mode** and **priority** appear in the workload list (screenshot above) and in **Policies & Configuration** (screenshot in the previous section).
 

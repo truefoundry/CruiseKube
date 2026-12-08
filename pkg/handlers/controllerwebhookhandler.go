@@ -65,11 +65,11 @@ func (deps HandlerDependencies) evaluateMutatingPatch(ctx context.Context, clust
 		return *result
 	}
 
-	if !deps.shouldApplyMutatingPatch(ctx, clusterID, resolved) {
+	applyResources := deps.shouldApplyMutatingPatch(ctx, clusterID, resolved)
+	patches := deps.buildMutatingPatches(ctx, clusterID, resolved, applyResources)
+	if len(patches) == 0 {
 		return emptyMutatingPatchResult()
 	}
-
-	patches := deps.buildMutatingPatches(ctx, clusterID, resolved)
 
 	return mutatingPatchResult{
 		statusCode: http.StatusOK,
@@ -182,8 +182,14 @@ func (deps HandlerDependencies) shouldApplyMutatingPatch(ctx context.Context, cl
 	return apply
 }
 
-func (deps HandlerDependencies) buildMutatingPatches(ctx context.Context, clusterID string, resolved *mutatingPatchResolvedContext) []map[string]any {
-	patches := deps.adjustResources(ctx, resolved.pod, clusterID, resolved.workloadInfo, resolved.stat)
+// buildMutatingPatches combines resource patches (only when applyResources is true, i.e. the
+// workload is in Cruise mode and passes the recommendation checks) with disruption-window
+// annotation patches, which are evaluated independently so disruption-only workloads get them too.
+func (deps HandlerDependencies) buildMutatingPatches(ctx context.Context, clusterID string, resolved *mutatingPatchResolvedContext, applyResources bool) []map[string]any {
+	var patches []map[string]any
+	if applyResources {
+		patches = deps.adjustResources(ctx, resolved.pod, clusterID, resolved.workloadInfo, resolved.stat)
+	}
 	disruptionPatches := buildDisruptionAnnotationPatches(ctx, resolved.pod, resolved.stat, resolved.overrides)
 	patches = append(patches, disruptionPatches...)
 	if patches == nil {
@@ -264,6 +270,9 @@ func buildWorkloadOverrideInfo(workloadID string, stat *types.WorkloadStat, over
 	if overrides != nil {
 		if overrides.Enabled != nil {
 			effective.Enabled = *overrides.Enabled
+		}
+		if overrides.DisruptionOnly != nil {
+			effective.DisruptionOnly = *overrides.DisruptionOnly
 		}
 		if overrides.EvictionRanking != nil {
 			effective.EvictionRanking = *overrides.EvictionRanking
@@ -476,10 +485,11 @@ func buildDisruptionAnnotationPatches(ctx context.Context, pod *corev1.Pod, stat
 		return nil
 	}
 
-	var windows []types.DisruptionWindow
-	if overrides != nil {
-		windows = overrides.DisruptionWindows
+	if !overrides.DisruptionWindowsEnabled() {
+		return nil
 	}
+
+	windows := overrides.DisruptionWindows
 	if len(windows) == 0 {
 		return nil
 	}

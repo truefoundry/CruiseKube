@@ -351,33 +351,53 @@ func (s *GormDB) UpdateStatOverridesForWorkload(clusterID, workloadID string, ov
 	return nil
 }
 
+// BatchUpdateStatOverridesForWorkloads merges the set fields of overrides into each matching
+// workload's existing overrides (see types.Overrides.MergeFrom), so a partial update such as
+// {"enabled": true} does not wipe disruption windows or eviction ranking.
 func (s *GormDB) BatchUpdateStatOverridesForWorkloads(clusterID string, workloadIDs []string, overrides *types.Overrides) ([]string, error) {
 	if len(workloadIDs) == 0 {
 		return nil, nil
 	}
 
-	overridesJSON, err := json.Marshal(overrides)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal overrides: %w", err)
-	}
-
 	var foundIDs []string
-	if err := s.db.Model(&Workload{}).
-		Select("workload_id").
-		Where("cluster_id = ? AND workload_id IN ?", clusterID, workloadIDs).
-		Pluck("workload_id", &foundIDs).Error; err != nil {
-		return nil, fmt.Errorf("failed to query workloads: %w", err)
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var rows []Workload
+		if err := tx.Model(&Workload{}).
+			Select("workload_id", "overrides").
+			Where("cluster_id = ? AND workload_id IN ?", clusterID, workloadIDs).
+			Find(&rows).Error; err != nil {
+			return fmt.Errorf("failed to query workloads: %w", err)
+		}
+
+		for _, row := range rows {
+			var merged types.Overrides
+			if row.Overrides != "" {
+				if err := json.Unmarshal([]byte(row.Overrides), &merged); err != nil {
+					return fmt.Errorf("failed to unmarshal overrides for workload %s: %w", row.WorkloadID, err)
+				}
+			}
+			merged.MergeFrom(overrides)
+
+			mergedJSON, err := json.Marshal(&merged)
+			if err != nil {
+				return fmt.Errorf("failed to marshal overrides for workload %s: %w", row.WorkloadID, err)
+			}
+
+			if err := tx.Model(&Workload{}).
+				Where("cluster_id = ? AND workload_id = ?", clusterID, row.WorkloadID).
+				Update("overrides", string(mergedJSON)).Error; err != nil {
+				return fmt.Errorf("failed to update overrides for workload %s: %w", row.WorkloadID, err)
+			}
+			foundIDs = append(foundIDs, row.WorkloadID)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to batch update workload overrides: %w", err)
 	}
 
 	if len(foundIDs) == 0 {
 		logging.Debugf(context.Background(), "No workloads found for batch update overrides, cluster: %s", clusterID)
-		return foundIDs, nil
-	}
-
-	if err := s.db.Model(&Workload{}).
-		Where("cluster_id = ? AND workload_id IN ?", clusterID, foundIDs).
-		Update("overrides", string(overridesJSON)).Error; err != nil {
-		return nil, fmt.Errorf("failed to batch update workload overrides: %w", err)
 	}
 
 	return foundIDs, nil

@@ -53,9 +53,44 @@ type DisruptionWindow struct {
 }
 
 type Overrides struct {
-	EvictionRanking   *EvictionRanking   `json:"eviction_ranking"`
-	Enabled           *bool              `json:"enabled"`
+	EvictionRanking *EvictionRanking `json:"eviction_ranking"`
+	// Enabled turns on Cruise mode: CPU/memory recommendations are applied and
+	// disruption windows are honored.
+	Enabled *bool `json:"enabled"`
+	// DisruptionOnly honors disruption windows (do-not-disrupt annotations are lifted
+	// and PDBs relaxed during the window) without applying CPU/memory recommendations.
+	// It has no additional effect when Enabled is true.
+	DisruptionOnly    *bool              `json:"disruption_only,omitempty"`
 	DisruptionWindows []DisruptionWindow `json:"disruption_windows,omitempty"`
+}
+
+// DisruptionWindowsEnabled reports whether disruption windows should be honored for
+// the workload, i.e. it is in Cruise mode or in disruption-only mode.
+func (o *Overrides) DisruptionWindowsEnabled() bool {
+	if o == nil {
+		return false
+	}
+	return (o.Enabled != nil && *o.Enabled) || (o.DisruptionOnly != nil && *o.DisruptionOnly)
+}
+
+// MergeFrom copies every field that is set in patch onto o. Unset (nil/empty) fields in
+// patch leave the existing values untouched. It is used for partial (batch) updates.
+func (o *Overrides) MergeFrom(patch *Overrides) {
+	if o == nil || patch == nil {
+		return
+	}
+	if patch.EvictionRanking != nil {
+		o.EvictionRanking = patch.EvictionRanking
+	}
+	if patch.Enabled != nil {
+		o.Enabled = patch.Enabled
+	}
+	if patch.DisruptionOnly != nil {
+		o.DisruptionOnly = patch.DisruptionOnly
+	}
+	if patch.DisruptionWindows != nil {
+		o.DisruptionWindows = patch.DisruptionWindows
+	}
 }
 
 // WorkloadInCluster is a workload row as returned from the DB: stat + overrides in one object.
@@ -87,7 +122,7 @@ func (w *WorkloadInCluster) GetOverrides() *Overrides {
 }
 
 // OverridesWithDefaults returns effective overrides by merging DB overrides with defaults from stat.
-// Defaults: Enabled=false, EvictionRanking=stat.EvictionRanking (or EvictionRankingMedium), DisruptionWindows=nil.
+// Defaults: Enabled=false, DisruptionOnly=false, EvictionRanking=stat.EvictionRanking (or EvictionRankingMedium), DisruptionWindows=nil.
 // Caller must not invoke on a nil WorkloadInCluster.
 func (w *WorkloadInCluster) OverridesWithDefaults() *WorkloadOverridesEffective {
 	evictionRanking := EvictionRankingMedium
@@ -95,6 +130,7 @@ func (w *WorkloadInCluster) OverridesWithDefaults() *WorkloadOverridesEffective 
 		evictionRanking = w.Stat.EvictionRanking
 	}
 	enabled := false
+	disruptionOnly := false
 	var disruptionWindows []DisruptionWindow
 	if w.Overrides != nil {
 		if w.Overrides.EvictionRanking != nil {
@@ -103,6 +139,9 @@ func (w *WorkloadInCluster) OverridesWithDefaults() *WorkloadOverridesEffective 
 		if w.Overrides.Enabled != nil {
 			enabled = *w.Overrides.Enabled
 		}
+		if w.Overrides.DisruptionOnly != nil {
+			disruptionOnly = *w.Overrides.DisruptionOnly
+		}
 		if len(w.Overrides.DisruptionWindows) > 0 {
 			disruptionWindows = w.Overrides.DisruptionWindows
 		}
@@ -110,6 +149,7 @@ func (w *WorkloadInCluster) OverridesWithDefaults() *WorkloadOverridesEffective 
 	return &WorkloadOverridesEffective{
 		EvictionRanking:   evictionRanking,
 		Enabled:           enabled,
+		DisruptionOnly:    disruptionOnly,
 		DisruptionWindows: disruptionWindows,
 	}
 }

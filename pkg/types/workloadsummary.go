@@ -52,6 +52,7 @@ type DisruptionScheduleWindow struct {
 type WorkloadConfig struct {
 	CriticalityLevel   string                     `json:"criticalityLevel"`
 	CruiseEnabled      bool                       `json:"cruiseEnabled"`
+	DisruptionOnly     bool                       `json:"disruptionOnly"` // disruption windows honored without right-sizing
 	DisruptionSchedule []DisruptionScheduleWindow `json:"disruptionSchedule"`
 	InDisruptionWindow bool                       `json:"inDisruptionWindow"`
 	HPAEnabled         bool                       `json:"hpaEnabled"`

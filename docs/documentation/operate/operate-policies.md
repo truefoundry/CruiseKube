@@ -19,8 +19,11 @@ CruiseKube separates **observation** from **enforcement** using **per-workload**
 
 | Mode | Behavior (intent) |
 |------|-------------------|
-| **Recommend** | CruiseKube **computes** recommendations and shows them in the dashboard; it does **not** apply in-place resource changes for that workload. |
-| **Cruise** | CruiseKube **applies** optimizations for that workload according to controller schedules, admission webhook behavior, and safety rules. |
+| **Recommend** | CruiseKube **computes** recommendations and shows them in the dashboard; it does **not** apply in-place resource changes for that workload, and disruption windows are **not** honored. |
+| **Cruise** | CruiseKube **applies** optimizations for that workload according to controller schedules, admission webhook behavior, and safety rules. Disruption windows are honored. |
+| **Disruption-only** | CruiseKube does **not** change CPU/memory requests, but **honors disruption windows**: during a window it lifts do-not-disrupt annotations and relaxes PDBs so the node autoscaler (e.g. Karpenter) can consolidate nodes. Useful for workloads that must keep their own resource sizing (including HPA or GPU workloads) but should not block consolidation. |
+
+Via the API, Disruption-only is `{"enabled": false, "disruption_only": true}` in the workload overrides. When `enabled` is `true`, `disruption_only` has no additional effect.
 
 Exact labels can vary slightly by release; trust what you see in your deployed frontend.
 
@@ -80,7 +83,7 @@ The Helm chart supports **webhook namespace exclusions** (e.g. system namespaces
 
 
 ![Add Disruption Window — visual schedule builder and UTC cron summary](/assets/screenshots/feat_disruption.png){ align=left width=400 }
-Releases have introduced **disruption windows** and related controller tasks so optimization can respect **maintenance hours**. If your version includes these APIs, treat them as the bridge between **aggressive savings** and **change risk**. In the dashboard you can define windows with a visual builder (timezone, days, start/end time); schedules are stored as cron expressions, with local time summarized alongside the UTC values used by the controller.
+Releases have introduced **disruption windows** and related controller tasks so optimization can respect **maintenance hours**. Windows only take effect for workloads in **Cruise** or **Disruption-only** mode; for any other workload, annotations and PDBs that CruiseKube relaxed are restored on the next `disruptionForce` run. If your version includes these APIs, treat them as the bridge between **aggressive savings** and **change risk**. In the dashboard you can define windows with a visual builder (timezone, days, start/end time); schedules are stored as cron expressions, with local time summarized alongside the UTC values used by the controller.
 
 
 Details also live in release notes and Helm values—search `DISRUPTION` / `disruption` in [`values.yaml`](https://github.com/truefoundry/CruiseKube/blob/main/charts/cruisekube/values.yaml).

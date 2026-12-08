@@ -4,7 +4,13 @@ package types
 type WorkloadOverridesEffective struct {
 	EvictionRanking   EvictionRanking    `json:"eviction_ranking"`
 	Enabled           bool               `json:"enabled"`
+	DisruptionOnly    bool               `json:"disruption_only"`
 	DisruptionWindows []DisruptionWindow `json:"disruption_windows,omitempty"`
+}
+
+// DisruptionWindowsEnabled reports whether disruption windows are honored (Cruise or disruption-only mode).
+func (e *WorkloadOverridesEffective) DisruptionWindowsEnabled() bool {
+	return e != nil && (e.Enabled || e.DisruptionOnly)
 }
 
 type WorkloadOverrideInfo struct {

@@ -142,12 +142,99 @@ func TestBuildDisruptionAnnotationPatchesRemovesAnnotationsAndMarksModified(t *t
 			DoNotDisruptAnnotation: true,
 		},
 	}, &types.Overrides{
+		Enabled:           boolPtr(true),
 		DisruptionWindows: []types.DisruptionWindow{activeDisruptionWindow()},
 	})
 
 	assertHasPatch(t, patches, "remove", "/metadata/annotations/karpenter.sh~1do-not-disrupt", nil)
 	assertHasPatch(t, patches, "add", "/metadata/annotations/"+escapeJSONPointer(utils.AnnotationModified), utils.TrueValue)
 }
+
+func TestBuildDisruptionAnnotationPatchesByMode(t *testing.T) {
+	tests := []struct {
+		name        string
+		overrides   *types.Overrides
+		wantPatches bool
+	}{
+		{name: "no overrides", overrides: nil, wantPatches: false},
+		{name: "recommend mode ignores windows", overrides: &types.Overrides{Enabled: boolPtr(false)}, wantPatches: false},
+		{name: "cruise mode", overrides: &types.Overrides{Enabled: boolPtr(true)}, wantPatches: true},
+		{name: "disruption-only mode", overrides: &types.Overrides{Enabled: boolPtr(false), DisruptionOnly: boolPtr(true)}, wantPatches: true},
+		{name: "disruption-only explicitly off", overrides: &types.Overrides{DisruptionOnly: boolPtr(false)}, wantPatches: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.overrides != nil {
+				tt.overrides.DisruptionWindows = []types.DisruptionWindow{activeDisruptionWindow()}
+			}
+			patches := buildDisruptionAnnotationPatches(context.Background(), dndPod(), dndStat(), tt.overrides)
+			if got := len(patches) > 0; got != tt.wantPatches {
+				t.Fatalf("got patches=%v (%v), want patches=%v", got, patches, tt.wantPatches)
+			}
+		})
+	}
+}
+
+func TestBuildMutatingPatchesDisruptionOnlySkipsResources(t *testing.T) {
+	deps := HandlerDependencies{Config: testHandlerConfig(false)}
+	pod := testPod()
+	pod.Annotations = map[string]string{"karpenter.sh/do-not-disrupt": utils.TrueValue}
+	stat := testWorkloadStat()
+	stat.Constraints = &types.WorkloadConstraints{DoNotDisruptAnnotation: true, BlockingConsolidation: true}
+
+	resolved := &mutatingPatchResolvedContext{
+		pod:          pod,
+		workloadInfo: &utils.WorkloadInfo{Kind: utils.DeploymentKind, Namespace: "default", Name: "api"},
+		workloadKey:  "Deployment:default:api",
+		stat:         stat,
+		overrides: &types.Overrides{
+			Enabled:           boolPtr(false),
+			DisruptionOnly:    boolPtr(true),
+			DisruptionWindows: []types.DisruptionWindow{activeDisruptionWindow()},
+		},
+	}
+
+	patches := deps.buildMutatingPatches(context.Background(), "cluster", resolved, false)
+
+	if hasResourcePatch(patches) {
+		t.Fatalf("expected no resource patches in disruption-only mode, got %v", patches)
+	}
+	assertHasPatch(t, patches, "remove", "/metadata/annotations/karpenter.sh~1do-not-disrupt", nil)
+}
+
+func TestBuildMutatingPatchesReturnsEmptyListWhenNothingToDo(t *testing.T) {
+	deps := HandlerDependencies{Config: testHandlerConfig(false)}
+	resolved := &mutatingPatchResolvedContext{
+		pod:          testPod(),
+		workloadInfo: &utils.WorkloadInfo{Kind: utils.DeploymentKind, Namespace: "default", Name: "api"},
+		stat:         testWorkloadStat(),
+		overrides:    &types.Overrides{Enabled: boolPtr(false)},
+	}
+
+	patches := deps.buildMutatingPatches(context.Background(), "cluster", resolved, false)
+	if patches == nil || len(patches) != 0 {
+		t.Fatalf("expected empty non-nil patch list, got %#v", patches)
+	}
+}
+
+func dndPod() *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:   "default",
+			Name:        "api-pod",
+			Annotations: map[string]string{"karpenter.sh/do-not-disrupt": utils.TrueValue},
+		},
+	}
+}
+
+func dndStat() *types.WorkloadStat {
+	return &types.WorkloadStat{
+		Constraints: &types.WorkloadConstraints{DoNotDisruptAnnotation: true},
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }
 
 func testHandlerConfig(disableMemory bool) *config.Config {
 	return &config.Config{

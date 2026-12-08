@@ -110,13 +110,7 @@ func (t *DisruptionForceTask) Run(ctx context.Context) error {
 		}
 		blockingCount++
 
-		overrides := w.GetOverrides()
-		effectiveState := StateOut
-		if overrides != nil && len(overrides.DisruptionWindows) > 0 {
-			logging.Debugf(ctx, "Workload %s/%s/%s has %d disruption window(s), computing state",
-				stat.Kind, stat.Namespace, stat.Name, len(overrides.DisruptionWindows))
-			effectiveState = t.computeStateFromWindows(ctx, now, scheduleDuration, overrides.DisruptionWindows)
-		}
+		effectiveState := t.desiredState(ctx, now, scheduleDuration, w.GetOverrides())
 
 		t.updateDisruptionWindowMetadata(ctx, w, stat, effectiveState != StateOut)
 
@@ -185,6 +179,16 @@ func (t *DisruptionForceTask) Run(ctx context.Context) error {
 	logging.Infof(ctx, "Total workloads with blocking consolidation: %d", blockingCount)
 	logging.Infof(ctx, "Disruption force task completed: reconciled: %d pods, %d PDBs, modified: %d pods, %d PDBs", reconciledPods, reconciledPDBs, modifiedPods, modifiedPDBs)
 	return nil
+}
+
+// desiredState returns the reconcile state for a workload. Disruption windows are only honored
+// in Cruise or disruption-only mode; any other workload resolves to StateOut, so anything relaxed
+// earlier (e.g. before the mode was switched off mid-window) is restored rather than left modified.
+func (t *DisruptionForceTask) desiredState(ctx context.Context, now time.Time, scheduleDuration time.Duration, overrides *types.Overrides) ReconcileState {
+	if !overrides.DisruptionWindowsEnabled() || len(overrides.DisruptionWindows) == 0 {
+		return StateOut
+	}
+	return t.computeStateFromWindows(ctx, now, scheduleDuration, overrides.DisruptionWindows)
 }
 
 func (t *DisruptionForceTask) computeStateFromWindows(ctx context.Context, now time.Time, scheduleDuration time.Duration, windows []types.DisruptionWindow) ReconcileState {
